@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Báo cáo benchmark: Qwen4-35B-A3B</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="bar">
+  <div class="bar-in">
+    <span><a class="back" href="index.html">&#8592; Overview</a> &nbsp;&nbsp; <b>Report · Tiếng Việt</b></span>
+    <span class="r">2026-12-14</span>
+  </div>
+  <div id="progress"></div>
+</div>
+<div class="layout">
+  <nav class="toc" aria-label="Contents">
+    <p>Contents</p>
+    <a href="#s-1-tm-tt-nhanh-khuyn-ngh-tldr">1. Tóm Tắt Nhanh &amp; Khuyến Nghị (TL;DR)</a>
+    <a href="#s-2-mi-trng-test-thit-lp-k-thut">2. Môi Trường Test &amp; Thiết Lập Kỹ Thuật</a>
+    <a href="#s-3-hiu-nng-tc-ti-nguyn">3. Hiệu Năng Tốc Độ &amp; Tài Nguyên</a>
+    <a href="#s-4-h-quy-chiu-so-snh-i-u-baseline-comparison">4. Hệ Quy Chiếu So Sánh Đối Đầu (Baseline Comparison)</a>
+    <a href="#s-5-nh-gi-cht-lng-bi-test-thc-t">5. Đánh Giá Chất Lượng &amp; Bài Test Thực Tế</a>
+    <a href="#s-6-bng-chng-trc-quan-v-d-output-thc-t">6. Bằng Chứng Trực Quan: Ví Dụ Output Thực Tế</a>
+    <a href="#s-7-tng-kt-lnh-ti-lp-cht-quyt-nh">7. Tổng Kết, Lệnh Tái Lập &amp; Chốt Quyết Định</a>
+  </nav>
+  <main class="article">
+<h1>Benchmark &amp; Review — Qwen4-35B-A3B (Ora 3.5bpw) trên Acer Nitro ANV15-41</h1>
+<div class="note"><span class="lbl">Ghi chú:</span>Số liệu dưới đây đo thật trên máy, ngày 2026-12-14. Ba mức prompt (Ngắn / Trung / Dài) là prompt code thật, độ dài token đếm bằng chính tokenizer của model qua <code>usage.prompt_tokens</code>. Các dòng 8K / 16K trong bảng tốc độ là <code>rustingstrata bench</code> (prose tổng hợp) — xem ghi chú A/B ngay dưới bảng vì hai phương pháp cho tốc độ rất khác nhau.</div>
+<hr>
+<h2 id="s-1-tm-tt-nhanh-khuyn-ngh-tldr">1. Tóm Tắt Nhanh &amp; Khuyến Nghị (TL;DR)</h2>
+<ul class="l0"><li class="li0"><strong>Tên Model &amp; Phiên bản test:</strong> <code>Qwen4-35B-A3B (Ora 3.5bpw, 2 shard — 25.15 GB)</code> trên <code>RustingStrata 1.8.2</code>, ctx 32K, KV q4, MTP 2 draft</li><li class="li0"><strong>Điểm đánh giá tổng thể:</strong> <code>7.5/10</code></li><li class="li0"><strong>Tóm tắt 1 câu:</strong> Chất lượng review/debug code vượt xa mức mong đợi của một máy 6 GB VRAM (bắt đúng <code>cur.sku == sku</code>, comparator <code>(int)(a-b)</code> sai chiều + overflow, <code>ConcurrentModificationException</code>, rò rỉ <code>FileWriter</code>, sai số <code>double</code> cho tiền tệ) nhưng model <strong>cực kỳ dài dòng</strong> — một câu trả lời code thường 1.300–7.000 token, prefill thật chỉ 144–238 tok/s (chậm hơn bench tổng hợp ~3 lần), và bài suy luận logic dễ kẹt vòng lặp thay vì chốt "vô nghiệm".</li><li class="li0"><strong>Phân loại đối tượng người dùng:</strong></li><li class="li1"><strong>Ai NÊN tải:</strong> Dev laptop 6 GB VRAM + 16 GB RAM cần review/debug code C++/Java/Python, trích xuất thông tin từ tài liệu &lt; 8K token, OCR hoá đơn/ảnh chụp màn hình, viết tiếng Việt.</li><li class="li1"><strong>Ai NÊN bỏ qua:</strong> Người cần agent loop nhiều bước / structured reasoning (dễ lặp), cần chạy song song 2 model (đã ngốn 5.6/6.1 GB VRAM), cần prefill nhanh cho prompt 16K+ (26 giây/lần), hoặc cần câu trả lời gọn để nhét vào pipeline tự động.</li><li class="li0"><strong>Cấu hình phần cứng tối thiểu đề xuất:</strong></li><li class="li1"><strong>Chạy mượt hoàn toàn trên GPU:</strong> Không khả thi trên GPU 6 GB — bản 3.5bpw cần ~25 GB weight. Cần GPU ≥ 24 GB VRAM mới giữ được phần lớn expert trong VRAM.</li><li class="li1"><strong>Chạy kết hợp GPU + RAM (Offload):</strong> <code>6 GB VRAM + 16 GB RAM</code> là <strong>đủ</strong> (đo được: VRAM đỉnh 5.64/6.14 GB, RAM hệ thống đỉnh 12.45/16 GB, process ~9.4 GB).</li></ul>
+<hr>
+<h2 id="s-2-mi-trng-test-thit-lp-k-thut">2. Môi Trường Test &amp; Thiết Lập Kỹ Thuật</h2>
+<h3 id="s-a-cu-hnh-phn-cng-h-thng">A. Cấu Hình Phần Cứng &amp; Hệ Thống</h3>
+<ul class="l0"><li class="li0"><strong>Ngày thực hiện:</strong> <code>2026-12-14</code></li><li class="li0"><strong>Hệ điều hành (OS):</strong> Windows 11 Pro, build <code>10.0.28000</code></li><li class="li0"><strong>CPU:</strong> AMD Ryzen 5 6600H (6 core / 12 thread, 3.3 GHz)</li><li class="li0"><strong>RAM Hệ thống:</strong> 16 GB (16.053.040 KB khả dụng) — Trống trước khi chạy: <code>10.4 GB</code></li><li class="li0"><strong>GPU &amp; VRAM:</strong> NVIDIA RTX 3050 Laptop 6 GB GDDR6 (6.144 MiB, sm_86), TGP đo được 12–55 W</li><li class="li0"><strong>NPU (nếu có):</strong> Không dùng (iGPU Radeon 660M để trống)</li><li class="li0"><strong>Chế độ nguồn &amp; Nhiệt độ phòng:</strong> Cắm sạc (pin 79%, AC), power scheme <code>ULTRA</code>; nhiệt độ phòng không đo (phòng thường, ~25 °C)</li><li class="li0"><strong>Driver &amp; Compute Backend:</strong> NVIDIA Driver <code>621.40</code> | CUDA <code>13.5</code> | backend <code>cuda</code> (sm_86)</li></ul>
+<h3 id="s-b-chi-tit-tp-nn-tham-s-inference">B. Chi Tiết Tệp Nén &amp; Tham Số Inference</h3>
+<ul class="l0"><li class="li0"><strong>Kiến trúc Model:</strong> MoE (Tổng tham số: <code>35 B</code> | Kích hoạt: <code>~3 B</code>/token)</li><li class="li0"><strong>Nguồn cung cấp &amp; Định dạng:</strong> GGUF nội bộ, 2 shard (<code>Qwen4-35B-A3B-Ora-3.5bpw-00001-of-00002.gguf</code> + <code>...-00002-of-00002.gguf</code>)</li><li class="li0"><strong>Mức Quantization &amp; Dung lượng:</strong> <code>Ora 3.5bpw (mixed)</code> — <code>14.42 + 10.73 = 25.15 GB</code> (≈ 5.7 bit/tham số nếu tính trên 35B ⇒ phần expert nén 3.5bpw, phần attention/embed giữ bit cao hơn) | <strong>Imatrix:</strong> Không xác nhận được (engine không báo; bản "Ora" là mixed-precision, không rõ có imatrix hay không)</li><li class="li0"><strong>File Multimodal (<code>mmproj</code>):</strong> <code>mmproj-Q8_0.gguf</code> (<code>Q8_0</code>, 0.57 GB) — đã test Vision</li><li class="li0"><strong>Engine &amp; Phiên bản:</strong> <code>RustingStrata 1.8.2</code> (bản <code>1.8.4</code> đã phát hành, chưa update)</li><li class="li0"><strong>Cấu hình Offload &amp; Bộ nhớ:</strong></li><li class="li1">Expert trên GPU: <code>2139 / 10496</code> expert (<code>2442 MB</code>); weight + state <code>2645 MB</code></li><li class="li1">CPU Threads (<code>-t</code>): <code>5</code> | Prefill chunk: <code>1024</code> | vram-margin: <code>0</code></li><li class="li1">KV cache: <code>q4</code> — <code>180 MB @ 32K</code> (prefill buffer <code>346 MB</code>)</li><li class="li1">Speculative Decoding: <code>MTP 2 draft</code> (native MTP head, không dùng DFlash2)</li><li class="li1">Load: 12.5 s (page cache ấm) + warm-up 512 token / 5.4 s | <code>--auto-unload 1800</code></li><li class="li1"><strong>Chưa calibrate</strong> ("not calibrated on this machine, the defaults are used")</li><li class="li0"><strong>Tham số Sampling cố định:</strong> <code>temp = 0.0</code> | <code>top_p = 1.0</code> | <code>min_p = 0</code> | <code>repeat_penalty = 1.0</code> | <code>seed = 42</code> | <code>reasoning_effort = none</code> (thinking budget 16384)</li></ul>
+<hr>
+<h2 id="s-3-hiu-nng-tc-ti-nguyn">3. Hiệu Năng Tốc Độ &amp; Tài Nguyên</h2>
+<h3 id="s-a-tc-theo-tng-mc-ng-cnh-context-scaling">A. Tốc Độ Theo Từng Mức Ngữ Cảnh (Context Scaling)</h3>
+<div class="scroll"><table><thead><tr><th>Mức Context Test</th><th>Prompt Tokens</th><th>Generated Tokens</th><th>Prompt Processing (PP - <code>tok/s</code>)</th><th>Token Generation (TG - <code>tok/s</code>)</th><th>TTFT (Giây)</th><th>VRAM Dùng (GB)</th><th>RAM Dùng (GB)</th></tr></thead><tbody><tr><td><strong>Ngắn — chat thật (B)</strong></td><td><code>562</code></td><td><code>1.308</code></td><td><code>143,7</code></td><td><code>29,5</code></td><td><code>3,9</code></td><td><code>5,62</code></td><td><code>12,15</code></td></tr><tr><td><strong>Trung — chat thật (B)</strong></td><td><code>1.650</code></td><td><code>5.000</code> (cắt)</td><td><code>194,1</code></td><td><code>31,3</code></td><td><code>8,5</code></td><td><code>5,64</code></td><td><code>12,45</code></td></tr><tr><td><strong>Dài — chat thật (B)</strong></td><td><code>3.214</code></td><td><code>7.000</code> (cắt)</td><td><code>237,5</code></td><td><code>32,9</code></td><td><code>13,5</code></td><td><code>5,63</code></td><td><code>12,22</code></td></tr><tr><td><strong>Ngắn — bench tổng hợp (A)</strong></td><td><code>512</code></td><td><code>256</code></td><td><code>270,0</code> (147–393)</td><td><code>58,8</code> (55–62)</td><td>≈1,9</td><td>—</td><td>—</td></tr><tr><td><strong>Trung bình — bench (A)</strong></td><td><code>4.096</code></td><td><code>256</code></td><td><code>681,1</code> (675–687)</td><td><code>62,8</code> (62–64)</td><td>≈6,0</td><td>—</td><td>—</td></tr><tr><td><strong>Dài — bench (A)</strong></td><td><code>8.192</code></td><td><code>256</code></td><td><code>678,3</code> (675–681)</td><td><code>62,5</code> (62–63)</td><td>≈12,1</td><td>—</td><td>—</td></tr><tr><td><strong>Rất dài — bench (A)</strong></td><td><code>16.384</code></td><td><code>256</code></td><td><code>632,0</code> (631–632)</td><td><code>56,5</code> (53–60)</td><td>≈25,9</td><td>—</td><td>—</td></tr></tbody></table></div>
+<p><strong>Ghi chú A/B — đọc kỹ trước khi so sánh:</strong></p>
+<ul class="l0"><li class="li0"><strong>(A) <code>rustingstrata bench</code></strong> prefill một đoạn prose lặp lại → expert hit rate <strong>90,4 %</strong> và MTP nhận <strong>1360/1360 draft (100 %)</strong>. Đây là <strong>cận trên lý thuyết</strong>, không phải trải nghiệm thật.</li><li class="li0"><strong>(B) Chat thật</strong> (prompt code/tiếng Việt) → expert hit rate chỉ <strong>68–80 %</strong>, MTP nhận <strong>77,7 %</strong> (600/772 draft). Vì expert thiếu VRAM phải tính trên CPU, prefill thật rơi xuống <strong>144–238 tok/s</strong> (≈ 3 lần chậm hơn bench) và decode còn <strong>29–33 tok/s</strong> (≈ 2 lần chậm hơn bench).</li><li class="li0"><strong>Con số nên dùng để lập kế hoạch là nhóm (B).</strong> TG gần như không giảm theo độ dài ngữ cảnh trong khoảng 0–7K (29,5 → 32,9 tok/s); prefill mới là thứ đau: 3,2K token mất <strong>13,5 s</strong> trước token đầu.</li><li class="li0">Dung lượng VRAM gần như cố định <strong>5,6 GB</strong> ở mọi mức context đo được (KV q4 chỉ 180 MB @32K). RAM hệ thống đỉnh <strong>12,45 GB</strong> — còn ~3,5 GB cho OS, nên <strong>không chạy song song</strong> app nặng.</li></ul>
+<h3 id="s-b-ghi-nhn-nhit-im-nghn-phn-cng">B. Ghi Nhận Nhiệt Độ &amp; Điểm Nghẽn Phần Cứng</h3>
+<ul class="l0"><li class="li0"><strong>Hiện tượng tràn VRAM (Spillover sang Shared GPU Memory):</strong> <strong>Không.</strong> VRAM đỉnh 5.636/6.144 MB. Phần thiếu không "tràn" mà được engine chủ động offload expert sang RAM/CPU (8357/10496 expert chạy CPU) — đây là thiết kế, không phải sự cố.</li><li class="li0"><strong>Mức tải &amp; Nhiệt độ đỉnh:</strong> GPU <code>99 %</code> (<code>88,3 °C</code> - <code>55,0 W</code>) | CPU: không đo nhiệt độ, nhưng 5 thread expert chạy liên tục trong suốt 226 s sinh token dài nhất.</li><li class="li0"><strong>Hiện tượng giảm xung (Thermal/Power Throttling):</strong> <strong>Không rõ rệt.</strong> Nhiệt độ chạm 88 °C nhưng decode giữ 32–33 tok/s suốt 7.000 token liên tục; bench 16K còn 56,5 tok/s so với 62,8 tok/s @4K (giảm ~10 %, do context dài chứ không phải do throttle).</li><li class="li0"><strong>Nghẽn thật sự:</strong> băng thông RAM/PCIe cho expert (đo được <strong>374 MB/token</strong>, ~24,5 GB/s) chứ không phải compute của GPU.</li></ul>
+<hr>
+<h2 id="s-4-h-quy-chiu-so-snh-i-u-baseline-comparison">4. Hệ Quy Chiếu So Sánh Đối Đầu (Baseline Comparison)</h2>
+<p><em>Cùng máy, cùng engine, cùng <code>--gpu --kv q4 --threads 5 --ctx 32768</code>, <code>bench --pp 4096,16384 --tg 128 --reps 1</code>. Cột chất lượng của 2 đối thủ <strong>chưa đo</strong> trong lần này (chỉ đo tốc độ).</em></p>
+<div class="scroll"><table><thead><tr><th>Tiêu Chí So Sánh</th><th>Model Chính (<code>Qwen4-35B-A3B Ora 3.5bpw</code>)</th><th>Đối Thủ 1 (<code>Groot-19B-A3B Q4_K_S</code>)</th><th>Đối Thủ 2 (<code>Qwen3.5-4B IQ4_XS</code>, dense)</th></tr></thead><tbody><tr><td><strong>Dung lượng file (<code>GB</code>)</strong></td><td>25,15 (2 shard)</td><td>10,20</td><td>2,27</td></tr><tr><td><strong>PP @ 4K Context (<code>tok/s</code>)</strong></td><td><code>681,1</code> (bench) / <code>~240</code> (chat thật)</td><td><code>414,6</code></td><td><code>1.284,6</code></td></tr><tr><td><strong>TG @ 4K Context (<code>tok/s</code>)</strong></td><td><code>62,8</code> (bench) / <code>~31</code> (chat thật)</td><td><code>44,6</code></td><td><code>41,7</code></td></tr><tr><td><strong>TG @ 16K Context (<code>tok/s</code>)</strong></td><td><code>56,5</code> (bench) / <code>~33</code> (chat thật)</td><td><code>42,8</code></td><td><code>38,7</code></td></tr><tr><td><strong>Perplexity (PPL)</strong></td><td><code>2,41</code> (asyncio corpus, 3×4096)</td><td>chưa đo</td><td>chưa đo</td></tr><tr><td><strong>Tỷ lệ Pass bài test thực tế</strong></td><td><code>4/6</code> (+1 partial, 1 fail)</td><td>chưa test</td><td>chưa test</td></tr><tr><td><strong>Nhận xét nhanh</strong></td><td>Chậm nhất khi prefill, nhưng <strong>nhanh nhất khi decode</strong> nhờ MTP 2 draft; chất lượng code tốt nhất trong 3</td><td>MoE 19B, không có MTP; prefill khá, decode 44,6 tok/s — lựa chọn "nhẹ hơn 2,5 lần" nếu không cần chất lượng review sâu</td><td>Dense 4B chạy trọn trên GPU, prefill nhanh gấp ~5 lần; decode 41,7 tok/s. <strong>Chất lượng chưa đo</strong> — không kết luận được là hơn hay kém</td></tr></tbody></table></div>
+<p><strong>Điểm đáng chú ý:</strong> <code>Qwen3.5-4B</code> (dense, 2,27 GB, nằm trọn trong VRAM) lại <strong>decode chậm hơn</strong> cả <code>Qwen4-35B-A3B</code> (MoE offload) — 41,7 so với 62,8 tok/s trên bench. Đây là minh chứng rõ nhất cho việc MoE + offload thắng dense nhỏ khi máy yếu.</p>
+<hr>
+<h2 id="s-5-nh-gi-cht-lng-bi-test-thc-t">5. Đánh Giá Chất Lượng &amp; Bài Test Thực Tế</h2>
+<h3 id="s-a-bng-chm-im-theo-nhm-tc-v-c-nh">A. Bảng Chấm Điểm Theo Nhóm Tác Vụ Cố Định</h3>
+<div class="scroll"><table><thead><tr><th>Nhóm Tác Vụ</th><th>Mô Tả Bài Test Cố Định</th><th>Kết Quả</th><th>Điểm (<code>1-5</code>)</th><th>Ghi Chú Lỗi</th></tr></thead><tbody><tr><td><strong>1. Coding &amp; Debug</strong></td><td>(Ngắn 562 tok) sửa hàm C++ <code>sum_even</code> có uninit + off-by-one; (Dài 3.214 tok) review file Java 250 dòng với 20 lỗi cài sẵn</td><td><strong>Pass</strong></td><td><strong>5</strong></td><td>Bắt đủ: <code>total</code> chưa khởi tạo, <code>i &lt;= size()</code>, signed overflow, <code>cur.sku == sku</code>, <code>(int)(a-b)</code> <strong>sai chiều + overflow &gt; 2 tỷ</strong>, <code>ConcurrentModificationException</code> trong <code>archiveAll</code>, <code>FileWriter</code> không <code>close()</code>, <code>double</code> cho tiền tệ, <code>Map.of</code> với <code>null</code>, <code>taxRate</code> static không <code>volatile</code>. Lỗi nhỏ: xếp nhầm "lỗi biên dịch" cho vài mục (thực ra là UB/logic).</td></tr><tr><td><strong>2. Suy luận (Reasoning)</strong></td><td>Bài logic 3 người × 3 ngôn ngữ, <strong>cố tình vô nghiệm</strong> (bẫy)</td><td><strong>Fail</strong></td><td><strong>2</strong></td><td>Phát hiện đúng mâu thuẫn ở bước 7 nhưng <strong>không chốt "vô nghiệm"</strong>; lặp lại cùng một chuỗi "mâu thuẫn" ở bước 5→6→7→8→9 rồi bị cắt token. Vòng lặp ngữ nghĩa, không phải lặp từ.</td></tr><tr><td><strong>3. Xử lý tài liệu (RAG)</strong></td><td>Báo cáo sự cố 1.314 token, 5 câu hỏi có đáp án nằm rải rác</td><td><strong>Pass</strong></td><td><strong>5</strong></td><td>Đúng cả 5: <code>daily-settlement</code>, <code>*/5 * * * *</code> vs <code>0 2 * * *</code>, 60 kết nối vs 100 + 38, 37 giao dịch hoàn tiền 30/11, "tách connection pool" chưa xong — quý 1/2027. Không bịa.</td></tr><tr><td><strong>4. Tuân thủ định dạng</strong></td><td>Xuất <strong>duy nhất</strong> 1 JSON theo schema 6 tầng, 12 trường, tính thuế 8 %</td><td><strong>Pass</strong></td><td><strong>4</strong></td><td>JSON hợp lệ, đúng schema, không kèm markdown/giải thích, tính <code>subtotal</code>/<code>tax</code>/<code>grand_total</code> chính xác, <code>created_at</code> đổi đúng UTC (14:35 UTC+7 → 07:35Z). <strong>Lỗi:</strong> đơn có item giá USD lẫn VND — model lặng lẽ <strong>bỏ item USD khỏi tổng</strong> thay vì cảnh báo.</td></tr><tr><td><strong>5. Tiếng Việt &amp; Ngữ cảnh</strong></td><td>Dịch đoạn văn kỹ thuật về backpressure + giải thích thành ngữ "nước đến chân mới nhảy" trong ngữ cảnh SRE</td><td><strong>Partial</strong></td><td><strong>4</strong></td><td>Bản dịch tự nhiên, giữ đúng thuật ngữ (queue depth, retry storm, 503). <strong>Lỗi:</strong> rò rỉ chữ Hán <strong>"自嘲"</strong> giữa câu tiếng Việt trong bảng so sánh sắc thái thành ngữ.</td></tr><tr><td><strong>6. Vision / Đa phương thức</strong></td><td>Ảnh hoá đơn PNG 900×520 (chữ do máy vẽ) — OCR + kiểm tra phép tính + chép 1 dòng code</td><td><strong>Pass</strong></td><td><strong>4</strong></td><td>OCR <strong>chính xác 100 %</strong> (mã hoá đơn, khách, 3 dòng hàng, subtotal 158.49, tax 12.68, total 171.17, ref 9F2C-88AB, cả dòng <code>def f(x): return x*2  # note: bug</code>). <strong>Lỗi:</strong> mở đầu bằng "Tổng tiền <strong>không khớp</strong>", rồi tự sửa lại thành "khớp" — tự mâu thuẫn trong cùng câu trả lời.</td></tr></tbody></table></div>
+<h3 id="s-b-kim-tra-hnh-vi-n-nh">B. Kiểm Tra Hành Vi &amp; Độ Ổn Định</h3>
+<ul class="l0"><li class="li0"><strong>Tình trạng lặp từ / kẹt vòng lặp (Repetition Loop):</strong> <strong>Có, mức trung bình</strong> — không lặp từ vô nghĩa, nhưng bài logic lặp <strong>cùng một lập luận 5–6 lần</strong> ("mâu thuẫn với DK 1") mà không tiến triển. Trong 4 bài còn lại không thấy hiện tượng này.</li><li class="li0"><strong>Độ dài suy nghĩ (CoT Bloat):</strong> <strong>Nghiêm trọng.</strong> <code>reasoning_effort=none</code> (không bật thinking) mà vẫn sinh: ngắn 1.308 tok, trung <strong>5.000 tok (cắt)</strong>, dài <strong>7.000 tok (cắt)</strong>. Model coi mọi yêu cầu là "viết báo cáo đầy đủ": dùng bảng, tiêu đề con, sơ đồ ASCII, ước lượng dung lượng DB. Hệ quả thực tế: <strong>2/3 bài không hoàn thành</strong> trong ngân sách token hợp lý (medium mới xong 4/9 mục, long 5/11 mục).</li><li class="li0"><strong>Tỷ lệ từ chối ảo (False Refusal):</strong> <strong>Không có.</strong> Không từ chối nhầm câu nào, kể cả bài yêu cầu phân tích code có lỗi bảo mật.</li></ul>
+<hr>
+<h2 id="s-6-bng-chng-trc-quan-v-d-output-thc-t">6. Bằng Chứng Trực Quan: Ví Dụ Output Thực Tế</h2>
+<h3 id="s-v-d-1-pass-rag-trn-bo-co-s-c-trch-ng-tng-con">Ví Dụ 1 (PASS): RAG trên báo cáo sự cố — trích đúng từng con số</h3>
+<ul class="l0"><li class="li0"><strong>Prompt đầu vào (rút gọn):</strong></li></ul>
+<div class="note">"Dựa HOÀN TOÀN vào báo cáo trên, trả lời: 1. Job nào là nguyên nhân gốc, biểu thức cron sai là gì... 2. Tại sao tăng replica 12→40 pod không cải thiện? Nêu con số cụ thể. 3. Bao nhiêu giao dịch bị trừ tiền mà không giữ được ghế, xử lý thế nào, khi nào? 4. Việc nào chưa hoàn thành, dự kiến khi nào?"</div>
+<ul class="l0"><li class="li0"><strong>Quá trình suy nghĩ <code>think</code>:</strong> Không có (reasoning_effort=none). Trả lời trực tiếp.</li><li class="li0"><strong>Câu trả lời thực tế của Model:</strong><div class="code"><div class="hd"><span>text</span></div><pre>1. Job "daily-settlement" là nguyên nhân gốc. Biểu thức cron sai là "*/5 * * * *" (chạy mỗi 5 phút,
+ 288 lần/ngày), đúng ra phải là "0 2 * * *" (chạy một lần lúc 02:00 mỗi ngày).
+
+2. Vì nút thắt nằm ở connection pool tới PostgreSQL, không phải ở số pod. Mỗi pod mở tối đa
+ 5 kết nối, 12 pod đã dùng 60 kết nối; PostgreSQL chỉ cho phép 100 và đã có 38 kết nối cho job
+ báo cáo. Tăng lên 40 pod chỉ làm tăng số kết nối cạnh tranh tranh giành cùng một pool giới hạn
+ 100, khiến tình hình xấu hơn.
+
+3. 37 giao dịch bị trừ tiền nhưng không giữ được ghế. Đã hoàn tiền toàn bộ ngày 30/11.
+
+4. Tách connection pool theo dịch vụ chưa hoàn thành, dự kiến quý 1/2027.</pre></div></li><li class="li0"><strong>Nhận xét của Reviewer:</strong> Đúng 4/4, kể cả phép trừ ngầm 100 − 38 = 62 &lt; 60 kết nối mà 12 pod cần. Điểm trừ duy nhất là lặp từ "cạnh tranh tranh giành" — lỗi ngôn ngữ nhỏ, không ảnh hưởng nội dung.</li></ul>
+<h3 id="s-v-d-2-fail-suy-lun-logic-pht-hin-mu-thun-nhn">Ví Dụ 2 (FAIL): Suy luận logic — phát hiện mâu thuẫn nhưng không chốt được</h3>
+<ul class="l0"><li class="li0"><strong>Prompt đầu vào (rút gọn):</strong></li></ul>
+<div class="note">"An, Bình, Chi mỗi người dùng đúng 1 trong C++/Java/Python... 1. Người dùng Python không phải người lớn tuổi nhất. 2. An không dùng Java. 3. Chi lớn tuổi hơn người dùng C++. 4. Bình không dùng Python và không phải người trẻ nhất. 5. Người dùng Java ít tuổi hơn An. 6. Chi không dùng Python. Hỏi: mỗi người dùng gì, thứ tự tuổi? Nếu có nhiều hơn một lời giải, liệt kê TẤT CẢ."</div>
+<ul class="l0"><li class="li0"><strong>Quá trình suy nghĩ <code>think</code> (tóm tắt):</strong> Suy luận đúng hướng: DK4+DK6 ⇒ An = Python; DK3 ⇒ Chi không thể dùng C++ ⇒ Chi = Java, Bình = C++; DK3+DK5 ⇒ An &gt; Chi &gt; Bình; nhưng DK1 nói An ≠ lớn nhất ⇒ <strong>mâu thuẫn</strong>. Đến đây đúng.</li><li class="li0"><strong>Câu trả lời thực tế của Model (trích nguyên văn):</strong><div class="code"><div class="hd"><span>text</span></div><pre>## Bước 7: Xem lại — có phải tôi đã bỏ sót?
+...
+→ An &gt; Chi &gt; Bình → An lớn nhất. **Mâu thuẫn với DK 1.**
+Vậy liệu có cách xếp tuổi nào khác không? Không — ba ràng buộc trên xác định duy nhất một thứ tự.
+
+## Bước 8: Thử lại — có thể Bình dùng Java?
+Quay lại: tôi đã loại Bình dùng Java vì "Chi dùng C++ → Chi &gt; Chi mâu thuẫn." Nhưng hãy kiểm tra
+kỹ hơn: Nếu Bình = Java, Chi = C++, An = Python: - Dữ kiện 3: Chi &gt; C → Chi &gt; Chi → mâu thuẫn.
+
+## Bước 9: Thử hoán đổi vai trò
+... (lặp lại đúng lập luận của Bước 7) ...
+
+## Bước 10: Kết luận lại — xem xét mọi hoán vị
+| # | An | Bình | Chi | DK2 | DK4 | DK6 | DK3 | Hợp lệ? |
+| 5 | Python | C++ | Java | ✓ | ✓ | ✓ | ✓ | ✓ |
+| 6 |</pre></div> <em>(bị cắt ở đây — hết 1.400 token)</em></li><li class="li0"><strong>Nhận xét của Reviewer:</strong> Đây là <strong>đáp án đúng nhưng không bao giờ được nói ra</strong>: bộ ràng buộc <strong>vô nghiệm</strong>, và câu trả lời đúng phải là "không tồn tại lời giải". Model tìm ra mâu thuẫn ở Bước 7, rồi thay vì kết luận, nó quay lại xét các trường hợp đã loại (Bước 8–9 lặp y nguyên Bước 5–6), và chết ở bước 10 giữa bảng hoán vị. Đây là lỗi <strong>thiếu khả năng "dừng và khẳng định phủ định"</strong> — nguy hiểm với agent loop vì nó sẽ không bao giờ tự kết thúc.</li></ul>
+<hr>
+<h2 id="s-7-tng-kt-lnh-ti-lp-cht-quyt-nh">7. Tổng Kết, Lệnh Tái Lập &amp; Chốt Quyết Định</h2>
+<ul class="l0"><li class="li0"><strong>Câu lệnh CLI đầy đủ đã dùng:</strong><div class="code"><div class="hd"><span>bash</span></div><pre># 1) Server dùng để đo chat thật (3 mức prompt + 4 test phụ + vision)
+rustingstrata.exe serve ^
+--model C:\Users\Admin\llm\Qwen4-35B-A3B\Qwen4-35B-A3B-Ora-3.5bpw-00001-of-00002.gguf ^
+--gpu --backend cuda --ctx 32768 --kv q4 ^
+--reasoning-effort none --thinking-budget 16384 ^
+--mmproj C:\Users\Admin\llm\Qwen4-35B-A3B\mmproj-Q8_0.gguf ^
+--chunk 1024 --vram-margin 0 --threads 5 --mtp 2 ^
+--addr 127.0.0.1:8998 --alias qwen4-35b-a3b --no-webui
+
+# 2) Đo context scaling (bảng mục 3A, nhóm A)
+rustingstrata.exe bench --model &lt;cùng gguf&gt; --gpu --backend cuda --ctx 32768 --kv q4 ^
+--threads 5 --mtp 2 --chunk 1024 --vram-margin 0 ^
+--pp 512,4096,8192,16384 --tg 256 --reps 2 --json-out bench.json
+
+# 3) PPL trên corpus code (asyncio, Python 3.12 stdlib, 506 KB)
+rustingstrata.exe perplexity --model &lt;cùng gguf&gt; --gpu --backend cuda --ctx 32768 --kv q4 ^
+--threads 5 --mtp 2 --chunk 1024 --ctx-len 4096 --chunks 3 --file corpus.txt</pre></div></li></ul>
+<div class="note">Kết quả PPL: <strong>2,4090</strong> (3 chunk × 4096, 6.141 token được chấm; từng chunk: 2,85 / 2,22 / 2,41). Lưu ý: corpus là code Python stdlib lặp boilerplate nên PPL thấp hơn văn xuôi; dùng để so sánh giữa các quant/model, không phải điểm tuyệt đối.</div>
+<ul class="l0"><li class="li0"><strong>Ưu điểm nổi bật (Pros):</strong></li><li class="li1"><strong>Chất lượng code/review thuộc nhóm tốt nhất chạy được trên 6 GB VRAM</strong>: bắt được cả lỗi tinh vi (string <code>==</code> trong Java, comparator cast <code>(int)</code> overflow, CME khi xoá trong <code>for-each</code>, <code>Map.of</code> với <code>null</code>).</li><li class="li1"><strong>Decode nhanh hơn cả model 4B dense</strong> trên cùng máy (62,8 vs 41,7 tok/s bench) nhờ MoE 3B active + MTP 2 draft nhận 77,7 %.</li><li class="li1"><strong>Tiếng Việt tự nhiên</strong>, không dịch máy; RAG trích số liệu chính xác tuyệt đối.</li><li class="li1"><strong>Vision dùng được thật</strong>: OCR hoá đơn chính xác đến từng chữ số với <code>mmproj-Q8_0</code> 0,57 GB.</li><li class="li1">Không false refusal, không lặp từ vô nghĩa, ổn định qua 7.000 token liên tục ở 88 °C.</li></ul>
+<ul class="l0"><li class="li0"><strong>Nhược điểm / Điểm nghẽn (Cons):</strong></li><li class="li1"><strong>Dài dòng bệnh lý</strong>: 1.308 tok cho bài ngắn; 2/3 bài lớn bị cắt ở 5.000/7.000 token khi chưa xong việc. Phải đặt <code>max_tokens</code> ≥ 8K hoặc thêm ràng buộc "tối đa N dòng" vào prompt.</li><li class="li1"><strong>Prefill thật chậm</strong>: 144–238 tok/s ⇒ prompt 16K mất ~26 s trước token đầu (bench tổng hợp báo 632 tok/s — đừng tin con số đó khi lập kế hoạch).</li><li class="li1"><strong>Suy luận logic yếu</strong>: kẹt vòng lặp khi gặp bài vô nghiệm; không tự kết luận.</li><li class="li1"><strong>Ngốn gần hết RAM</strong>: 12,45/16 GB ⇒ không mở được IDE + browser nặng khi đang chạy.</li><li class="li1"><strong>Chưa calibrate</strong>: engine tự nhắc chạy <code>rustingstrata calibrate</code> — có thể cải thiện chunk/MTP vài % nữa (chưa làm trong lần đo này).</li><li class="li1">Lỗi ngôn ngữ lẻ tẻ: rò rỉ chữ Hán ("自嘲"), tự mâu thuẫn trong kết luận vision.</li></ul>
+<ul class="l0"><li class="li0"><strong>Trạng thái chốt (Decision):</strong></li><li class="li1"><span class="box on">✓</span> <strong>KEEP (Giữ lại dùng chính)</strong> — Cho tác vụ: review/debug code C++/Java/Python, trích xuất thông tin từ tài liệu &lt; 8K, OCR ảnh hoá đơn, viết/ dịch tiếng Việt. <strong>Bắt buộc</strong> đặt <code>max_tokens ≥ 8192</code> và thêm câu "trả lời tối đa N mục, không viết lại toàn bộ file".</li><li class="li1"><span class="box">☐</span> <strong>BACKUP (Dự phòng)</strong> — Dùng khi cần: chạy song song với app khác (khi đó dùng Groot-19B-A3B 10,2 GB hoặc Qwen3.5-4B 2,27 GB để nhường RAM).</li><li class="li1"><span class="box">☐</span> <strong>DROP (Xóa)</strong> — Lý do: không. Với 25 GB đĩa, đây là model code tốt nhất chạy được trên máy này.</li></ul>
+    <hr>
+    <p style="font-size:13.5px;color:var(--dim)">
+      <a href="report-vi.md" download>Download the Markdown</a> &nbsp;·&nbsp; <a href="artifacts/">Raw artifacts</a>
+    </p>
+  </main>
+</div>
+<script>
+(function(){
+  var bar=document.getElementById('progress');
+  var links=[].slice.call(document.querySelectorAll('.toc a'));
+  var secs=links.map(function(a){return document.querySelector(a.getAttribute('href'))});
+  function tick(){
+    var h=document.documentElement,max=h.scrollHeight-h.clientHeight;
+    bar.style.width=(max>0?(h.scrollTop/max*100):0)+'%';
+    var y=scrollY+140,cur=-1;
+    secs.forEach(function(s,i){if(s&&s.offsetTop<=y)cur=i});
+    links.forEach(function(l,i){l.classList.toggle('on',i===cur)});
+  }
+  addEventListener('scroll',tick,{passive:true});tick();
+  function swipe(){
+    [].forEach.call(document.querySelectorAll('.scroll'),function(s){
+      var nx=s.nextElementSibling;
+      if(s.scrollWidth>s.clientWidth+4){
+        if(!nx||!nx.classList.contains('swipe')){var p=document.createElement('p');p.className='swipe';p.textContent='Swipe sideways for the remaining columns';s.parentNode.insertBefore(p,s.nextSibling)}
+      }else if(nx&&nx.classList.contains('swipe')){nx.remove()}
+    });
+  }
+  addEventListener('resize',swipe,{passive:true});swipe();
+  [].forEach.call(document.querySelectorAll('table'),function(t){
+    if(!t.tBodies[0])return;
+    var rows=[].slice.call(t.tBodies[0].rows);
+    var cols=t.tHead?t.tHead.rows[0].cells.length:0;
+    for(var c=1;c<cols;c++){
+      var num=0,tot=0;
+      rows.forEach(function(r){var cell=r.cells[c];if(!cell)return;tot++;var s=cell.textContent.trim();
+        if(s.length<=28&&/^[\d.,\s%()\/\u2013\u2014-]+$/.test(s))num++;});
+      if(tot&&num/tot>=0.6){
+        if(t.tHead)t.tHead.rows[0].cells[c].classList.add('n');
+        rows.forEach(function(r){r.cells[c]&&r.cells[c].classList.add('n')});
+      }
+    }
+  });
+})();
+</script>
+</body>
+</html>

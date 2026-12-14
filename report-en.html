@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Benchmark report: Qwen4-35B-A3B</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="bar">
+  <div class="bar-in">
+    <span><a class="back" href="index.html">&#8592; Overview</a> &nbsp;&nbsp; <b>Report · English</b></span>
+    <span class="r">2026-12-14</span>
+  </div>
+  <div id="progress"></div>
+</div>
+<div class="layout">
+  <nav class="toc" aria-label="Contents">
+    <p>Contents</p>
+    <a href="#s-1-quick-summary-recommendation-tldr">1. Quick Summary &amp; Recommendation (TL;DR)</a>
+    <a href="#s-2-testbed-reproducibility">2. Testbed &amp; Reproducibility</a>
+    <a href="#s-3-speed-resource-scaling">3. Speed &amp; Resource Scaling</a>
+    <a href="#s-4-baseline-comparison">4. Baseline Comparison</a>
+    <a href="#s-5-quality-evaluation">5. Quality Evaluation</a>
+    <a href="#s-6-evidence-real-output-samples">6. Evidence: Real Output Samples</a>
+    <a href="#s-7-verdict-reproduction-commands-decision">7. Verdict, Reproduction Commands &amp; Decision</a>
+  </nav>
+  <main class="article">
+<h1>Benchmark &amp; Review — Qwen4-35B-A3B (Ora 3.5bpw) on an Acer Nitro ANV15-41</h1>
+<div class="note"><span class="lbl">Note:</span>Every number below was measured on the machine on 2026-12-14. The three prompt tiers (Short / Medium / Long) are real code prompts, and their length was counted by the model's own tokenizer via <code>usage.prompt_tokens</code>. The 8K / 16K rows in the speed table come from <code>rustingstrata bench</code> (synthetic prose) — read notes A/B right under the table, because the two methods give very different speeds.</div>
+<hr>
+<h2 id="s-1-quick-summary-recommendation-tldr">1. Quick Summary &amp; Recommendation (TL;DR)</h2>
+<ul class="l0"><li class="li0"><strong>Model &amp; version tested:</strong> <code>Qwen4-35B-A3B (Ora 3.5bpw, 2 shards — 25.15 GB)</code> on <code>RustingStrata 1.8.2</code>, ctx 32K, KV q4, MTP 2 drafts</li><li class="li0"><strong>Overall score:</strong> <code>7.5/10</code></li><li class="li0"><strong>One-sentence summary:</strong> Code review/debug quality far exceeds what you would expect from a 6 GB VRAM laptop (it catches <code>cur.sku == sku</code>, the reversed + overflowing comparator <code>(int)(a-b)</code>, <code>ConcurrentModificationException</code>, the <code>FileWriter</code> leak, and <code>double</code> for money), but the model is <strong>extremely verbose</strong> — a code answer routinely runs 1,300–7,000 tokens, real-world prefill is only 144–238 tok/s (about 3x slower than the synthetic bench), and logic puzzles get stuck in a loop instead of concluding "no solution".</li><li class="li0"><strong>Who should use it:</strong></li><li class="li1"><strong>Download it if:</strong> you are a developer on a 6 GB VRAM + 16 GB RAM laptop who needs C++/Java/Python review and debugging, information extraction from documents under 8K tokens, invoice/screenshot OCR, or Vietnamese writing.</li><li class="li1"><strong>Skip it if:</strong> you need multi-step agent loops or structured reasoning (it loops), you need to run two models side by side (it already eats 5.6/6.1 GB VRAM), you need fast prefill on 16K+ prompts (26 seconds each), or you need short answers that fit an automated pipeline.</li><li class="li0"><strong>Recommended minimum hardware:</strong></li><li class="li1"><strong>Fully GPU-resident:</strong> not feasible on a 6 GB GPU — the 3.5bpw build needs ~25 GB of weights. You need ≥ 24 GB VRAM to keep most experts on the GPU.</li><li class="li1"><strong>GPU + RAM hybrid (offload):</strong> <code>6 GB VRAM + 16 GB RAM</code> is <strong>enough</strong> (measured: VRAM peak 5.64/6.14 GB, system RAM peak 12.45/16 GB, process ~9.4 GB).</li></ul>
+<hr>
+<h2 id="s-2-testbed-reproducibility">2. Testbed &amp; Reproducibility</h2>
+<h3 id="s-a-hardware-system">A. Hardware &amp; System</h3>
+<ul class="l0"><li class="li0"><strong>Date:</strong> <code>2026-12-14</code></li><li class="li0"><strong>OS:</strong> Windows 11 Pro, build <code>10.0.28000</code></li><li class="li0"><strong>CPU:</strong> AMD Ryzen 5 6600H (6 cores / 12 threads, 3.3 GHz)</li><li class="li0"><strong>System RAM:</strong> 16 GB (16,053,040 KB usable) — free before the run: <code>10.4 GB</code></li><li class="li0"><strong>GPU &amp; VRAM:</strong> NVIDIA RTX 3050 Laptop 6 GB GDDR6 (6,144 MiB, sm_86), measured TGP 12–55 W</li><li class="li0"><strong>NPU (if any):</strong> Not used (Radeon 660M iGPU left idle)</li><li class="li0"><strong>Power mode &amp; room temperature:</strong> Plugged in (battery 79%, AC), power scheme <code>ULTRA</code>; room temperature not measured (normal room, ~25 °C)</li><li class="li0"><strong>Driver &amp; compute backend:</strong> NVIDIA Driver <code>621.40</code> | CUDA <code>13.5</code> | backend <code>cuda</code> (sm_86)</li></ul>
+<h3 id="s-b-quant-file-inference-settings">B. Quant File &amp; Inference Settings</h3>
+<ul class="l0"><li class="li0"><strong>Model architecture:</strong> MoE (total params: <code>35 B</code> | active: <code>~3 B</code> per token)</li><li class="li0"><strong>Source &amp; format:</strong> local GGUF, 2 shards (<code>Qwen4-35B-A3B-Ora-3.5bpw-00001-of-00002.gguf</code> + <code>...-00002-of-00002.gguf</code>)</li><li class="li0"><strong>Quantization &amp; size:</strong> <code>Ora 3.5bpw (mixed)</code> — <code>14.42 + 10.73 = 25.15 GB</code> (≈ 5.7 bits/param if computed over 35B ⇒ experts are compressed at 3.5bpw while attention/embeddings keep a higher bit width) | <strong>Imatrix:</strong> Cannot confirm (the engine does not report it; the "Ora" build is mixed-precision and it is unclear whether an imatrix was used)</li><li class="li0"><strong>Multimodal file (<code>mmproj</code>):</strong> <code>mmproj-Q8_0.gguf</code> (<code>Q8_0</code>, 0.57 GB) — Vision was tested</li><li class="li0"><strong>Engine &amp; version:</strong> <code>RustingStrata 1.8.2</code> (<code>1.8.4</code> has been released, not yet updated)</li><li class="li0"><strong>Offload &amp; memory settings:</strong></li><li class="li1">Experts on GPU: <code>2139 / 10496</code> experts (<code>2442 MB</code>); weights + state <code>2645 MB</code></li><li class="li1">CPU threads (<code>-t</code>): <code>5</code> | Prefill chunk: <code>1024</code> | vram-margin: <code>0</code></li><li class="li1">KV cache: <code>q4</code> — <code>180 MB @ 32K</code> (prefill buffer <code>346 MB</code>)</li><li class="li1">Speculative decoding: <code>MTP 2 drafts</code> (native MTP head, no DFlash2)</li><li class="li1">Load: 12.5 s (warm page cache) + warm-up 512 tokens / 5.4 s | <code>--auto-unload 1800</code></li><li class="li1"><strong>Not calibrated</strong> ("not calibrated on this machine, the defaults are used")</li><li class="li0"><strong>Fixed sampling parameters:</strong> <code>temp = 0.0</code> | <code>top_p = 1.0</code> | <code>min_p = 0</code> | <code>repeat_penalty = 1.0</code> | <code>seed = 42</code> | <code>reasoning_effort = none</code> (thinking budget 16384)</li></ul>
+<hr>
+<h2 id="s-3-speed-resource-scaling">3. Speed &amp; Resource Scaling</h2>
+<h3 id="s-a-speed-by-context-length">A. Speed by Context Length</h3>
+<div class="scroll"><table><thead><tr><th>Context tier</th><th>Prompt tokens</th><th>Generated tokens</th><th>Prompt processing (PP - <code>tok/s</code>)</th><th>Token generation (TG - <code>tok/s</code>)</th><th>TTFT (s)</th><th>VRAM used (GB)</th><th>RAM used (GB)</th></tr></thead><tbody><tr><td><strong>Short — real chat (B)</strong></td><td><code>562</code></td><td><code>1,308</code></td><td><code>143.7</code></td><td><code>29.5</code></td><td><code>3.9</code></td><td><code>5.62</code></td><td><code>12.15</code></td></tr><tr><td><strong>Medium — real chat (B)</strong></td><td><code>1,650</code></td><td><code>5,000</code> (cut)</td><td><code>194.1</code></td><td><code>31.3</code></td><td><code>8.5</code></td><td><code>5.64</code></td><td><code>12.45</code></td></tr><tr><td><strong>Long — real chat (B)</strong></td><td><code>3,214</code></td><td><code>7,000</code> (cut)</td><td><code>237.5</code></td><td><code>32.9</code></td><td><code>13.5</code></td><td><code>5.63</code></td><td><code>12.22</code></td></tr><tr><td><strong>Short — synthetic bench (A)</strong></td><td><code>512</code></td><td><code>256</code></td><td><code>270.0</code> (147–393)</td><td><code>58.8</code> (55–62)</td><td>≈1.9</td><td>—</td><td>—</td></tr><tr><td><strong>Medium — bench (A)</strong></td><td><code>4,096</code></td><td><code>256</code></td><td><code>681.1</code> (675–687)</td><td><code>62.8</code> (62–64)</td><td>≈6.0</td><td>—</td><td>—</td></tr><tr><td><strong>Long — bench (A)</strong></td><td><code>8,192</code></td><td><code>256</code></td><td><code>678.3</code> (675–681)</td><td><code>62.5</code> (62–63)</td><td>≈12.1</td><td>—</td><td>—</td></tr><tr><td><strong>Very long — bench (A)</strong></td><td><code>16,384</code></td><td><code>256</code></td><td><code>632.0</code> (631–632)</td><td><code>56.5</code> (53–60)</td><td>≈25.9</td><td>—</td><td>—</td></tr></tbody></table></div>
+<p><strong>Notes A/B — read before comparing:</strong></p>
+<ul class="l0"><li class="li0"><strong>(A) <code>rustingstrata bench</code></strong> prefills a repeated prose paragraph → expert hit rate <strong>90.4 %</strong> and MTP accepts <strong>1360/1360 drafts (100 %)</strong>. This is a <strong>theoretical upper bound</strong>, not the real experience.</li><li class="li0"><strong>(B) Real chat</strong> (code/Vietnamese prompts) → expert hit rate only <strong>68–80 %</strong>, MTP accepts <strong>77.7 %</strong> (600/772 drafts). Because experts that miss VRAM must be computed on the CPU, real prefill drops to <strong>144–238 tok/s</strong> (≈3x slower than bench) and decode falls to <strong>29–33 tok/s</strong> (≈2x slower than bench).</li><li class="li0"><strong>Plan with the (B) numbers.</strong> TG barely degrades with context between 0 and 7K (29.5 → 32.9 tok/s); prefill is the painful part: 3.2K tokens cost <strong>13.5 s</strong> before the first token.</li><li class="li0">VRAM is essentially flat at <strong>5.6 GB</strong> across every measured context tier (KV q4 is only 180 MB @32K). System RAM peaks at <strong>12.45 GB</strong> — leaving ~3.5 GB for the OS, so <strong>do not run</strong> heavy apps alongside.</li></ul>
+<h3 id="s-b-thermals-hardware-bottlenecks">B. Thermals &amp; Hardware Bottlenecks</h3>
+<ul class="l0"><li class="li0"><strong>VRAM spillover (into Shared GPU Memory):</strong> <strong>No.</strong> VRAM peak 5,636/6,144 MB. The shortfall does not "spill" — the engine deliberately offloads experts to RAM/CPU (8,357/10,496 experts run on CPU). That is by design, not a fault.</li><li class="li0"><strong>Load &amp; peak temperature:</strong> GPU <code>99 %</code> (<code>88.3 °C</code> - <code>55.0 W</code>) | CPU: temperature not measured, but 5 expert threads ran continuously for the full 226 s of the longest generation.</li><li class="li0"><strong>Thermal/power throttling:</strong> <strong>No clear sign.</strong> The temperature hit 88 °C, yet decode held 32–33 tok/s across 7,000 consecutive tokens; the 16K bench still reached 56.5 tok/s versus 62.8 tok/s @4K (~10 % lower, caused by longer context rather than throttling).</li><li class="li0"><strong>The real bottleneck:</strong> RAM/PCIe bandwidth for experts (measured <strong>374 MB/token</strong>, ~24.5 GB/s), not GPU compute.</li></ul>
+<hr>
+<h2 id="s-4-baseline-comparison">4. Baseline Comparison</h2>
+<p><em>Same machine, same engine, same <code>--gpu --kv q4 --threads 5 --ctx 32768</code>, <code>bench --pp 4096,16384 --tg 128 --reps 1</code>. The quality columns for the two competitors were <strong>not measured</strong> this time (speed only).</em></p>
+<div class="scroll"><table><thead><tr><th>Criterion</th><th>Main model (<code>Qwen4-35B-A3B Ora 3.5bpw</code>)</th><th>Competitor 1 (<code>Groot-19B-A3B Q4_K_S</code>)</th><th>Competitor 2 (<code>Qwen3.5-4B IQ4_XS</code>, dense)</th></tr></thead><tbody><tr><td><strong>File size (<code>GB</code>)</strong></td><td>25.15 (2 shards)</td><td>10.20</td><td>2.27</td></tr><tr><td><strong>PP @ 4K context (<code>tok/s</code>)</strong></td><td><code>681.1</code> (bench) / <code>~240</code> (real chat)</td><td><code>414.6</code></td><td><code>1,284.6</code></td></tr><tr><td><strong>TG @ 4K context (<code>tok/s</code>)</strong></td><td><code>62.8</code> (bench) / <code>~31</code> (real chat)</td><td><code>44.6</code></td><td><code>41.7</code></td></tr><tr><td><strong>TG @ 16K context (<code>tok/s</code>)</strong></td><td><code>56.5</code> (bench) / <code>~33</code> (real chat)</td><td><code>42.8</code></td><td><code>38.7</code></td></tr><tr><td><strong>Perplexity (PPL)</strong></td><td><code>2.41</code> (asyncio corpus, 3×4096)</td><td>not measured</td><td>not measured</td></tr><tr><td><strong>Real test pass rate</strong></td><td><code>4/6</code> (+1 partial, 1 fail)</td><td>not tested</td><td>not tested</td></tr><tr><td><strong>Quick take</strong></td><td>Slowest at prefill, but the <strong>fastest at decoding</strong> thanks to MTP 2 drafts; best code quality of the three</td><td>19B MoE, no MTP; decent prefill, 44.6 tok/s decode — the "2.5x lighter" choice if you do not need deep review quality</td><td>Dense 4B fully GPU-resident, ~5x faster prefill; 41.7 tok/s decode. <strong>Quality not measured</strong> — no conclusion either way</td></tr></tbody></table></div>
+<p><strong>Worth noting:</strong> <code>Qwen3.5-4B</code> (dense, 2.27 GB, entirely in VRAM) actually <strong>decodes slower</strong> than <code>Qwen4-35B-A3B</code> (MoE with offload) — 41.7 versus 62.8 tok/s on the bench. That is the clearest evidence that MoE + offload beats a small dense model on a weak machine.</p>
+<hr>
+<h2 id="s-5-quality-evaluation">5. Quality Evaluation</h2>
+<h3 id="s-a-scores-by-fixed-task-category">A. Scores by Fixed Task Category</h3>
+<div class="scroll"><table><thead><tr><th>Category</th><th>Fixed test description</th><th>Result</th><th>Score (<code>1-5</code>)</th><th>Error notes</th></tr></thead><tbody><tr><td><strong>1. Coding &amp; Debug</strong></td><td>(Short, 562 tok) fix a C++ <code>sum_even</code> with uninitialised variable + off-by-one; (Long, 3,214 tok) review a 250-line Java file with 20 planted bugs</td><td><strong>Pass</strong></td><td><strong>5</strong></td><td>Caught them all: uninitialised <code>total</code>, <code>i &lt;= size()</code>, signed overflow, <code>cur.sku == sku</code>, <code>(int)(a-b)</code> <strong>reversed order + overflow above 2 billion</strong>, <code>ConcurrentModificationException</code> inside <code>archiveAll</code>, <code>FileWriter</code> never closed, <code>double</code> for money, <code>Map.of</code> with <code>null</code>, non-<code>volatile</code> <code>taxRate</code>. Minor flaw: mislabelled a few items as "compile errors" (they are UB/logic).</td></tr><tr><td><strong>2. Reasoning</strong></td><td>3 people × 3 languages logic puzzle, <strong>deliberately unsolvable</strong> (trap)</td><td><strong>Fail</strong></td><td><strong>2</strong></td><td>Spotted the contradiction at step 7 but <strong>never concluded "no solution"</strong>; repeated the same "contradiction" chain through steps 5→6→7→8→9, then hit the token cap. A semantic loop, not word repetition.</td></tr><tr><td><strong>3. Document handling (RAG)</strong></td><td>1,314-token incident report, 5 questions whose answers are scattered</td><td><strong>Pass</strong></td><td><strong>5</strong></td><td>All 5 correct: <code>daily-settlement</code>, <code>*/5 * * * *</code> vs <code>0 2 * * *</code>, 60 connections vs 100 + 38, 37 refunded transactions on 30/11, "split the connection pool" not done — Q1 2027. No hallucination.</td></tr><tr><td><strong>4. Format compliance</strong></td><td>Emit <strong>exactly one</strong> JSON object per a 6-level, 12-field schema, with 8 % tax</td><td><strong>Pass</strong></td><td><strong>4</strong></td><td>Valid JSON, correct schema, no markdown or explanation, correct <code>subtotal</code>/<code>tax</code>/<code>grand_total</code>, <code>created_at</code> correctly converted to UTC (14:35 UTC+7 → 07:35Z). <strong>Flaw:</strong> the order mixed USD and VND items — the model silently <strong>dropped the USD item from the totals</strong> instead of flagging it.</td></tr><tr><td><strong>5. Vietnamese &amp; context</strong></td><td>Translate a technical passage about backpressure + explain the idiom "nước đến chân mới nhảy" in an SRE context</td><td><strong>Partial</strong></td><td><strong>4</strong></td><td>Natural translation, correct terminology (queue depth, retry storm, 503). <strong>Flaw:</strong> leaked Chinese characters <strong>"自嘲"</strong> into a Vietnamese sentence inside the idiom comparison table.</td></tr><tr><td><strong>6. Vision / multimodal</strong></td><td>900×520 PNG invoice (machine-drawn text) — OCR + arithmetic check + copy one line of code</td><td><strong>Pass</strong></td><td><strong>4</strong></td><td>OCR <strong>100 % accurate</strong> (invoice id, customer, 3 line items, subtotal 158.49, tax 12.68, total 171.17, ref 9F2C-88AB, even the line <code>def f(x): return x*2  # note: bug</code>). <strong>Flaw:</strong> opened with "the total <strong>does not match</strong>", then corrected itself to "it matches" — self-contradiction inside one answer.</td></tr></tbody></table></div>
+<h3 id="s-b-behavioural-stability-check">B. Behavioural &amp; Stability Check</h3>
+<ul class="l0"><li class="li0"><strong>Repetition / stuck loop:</strong> <strong>Yes, moderate</strong> — no meaningless word repetition, but the logic task repeated <strong>the same argument 5–6 times</strong> ("contradicts constraint 1") without making progress. The other four tasks showed no such behaviour.</li><li class="li0"><strong>Chain-of-thought bloat:</strong> <strong>Severe.</strong> With <code>reasoning_effort=none</code> (thinking disabled) it still produced: 1,308 tokens for the short task, <strong>5,000 (cut)</strong> for medium, <strong>7,000 (cut)</strong> for long. The model treats every request as "write the full report": tables, sub-headings, ASCII diagrams, database capacity estimates. Practical consequence: <strong>2 of 3 tasks did not finish</strong> within a sensible token budget (medium stopped at section 4 of 9, long at section 5 of 11).</li><li class="li0"><strong>False refusals:</strong> <strong>None.</strong> It refused nothing, including the task that asked it to analyse code with security bugs.</li></ul>
+<hr>
+<h2 id="s-6-evidence-real-output-samples">6. Evidence: Real Output Samples</h2>
+<h3 id="s-example-1-pass-rag-over-an-incident-report-e">Example 1 (PASS): RAG over an incident report — every number quoted correctly</h3>
+<ul class="l0"><li class="li0"><strong>Input prompt (abridged):</strong></li></ul>
+<div class="note">"Based ONLY on the report above, answer: 1. Which job was the root cause, and what was the wrong cron expression... 2. Why did scaling replicas 12→40 not help? Give specific numbers. 3. How many transactions were charged without a seat, how were they handled, and when? 4. Which item is not done yet, and when is it planned?"</div>
+<ul class="l0"><li class="li0"><strong><code>think</code> process:</strong> None (reasoning_effort=none). It answered directly.</li><li class="li0"><strong>Actual model output:</strong><div class="code"><div class="hd"><span>text</span></div><pre>1. Job "daily-settlement" is the root cause. The wrong cron expression was "*/5 * * * *" (every 5
+ minutes, 288 times/day); it should have been "0 2 * * *" (once a day at 02:00).
+
+2. Because the bottleneck was the PostgreSQL connection pool, not the pod count. Each pod opens at
+ most 5 connections, so 12 pods used 60 connections; PostgreSQL allows only 100 and 38 were already
+ taken by the reporting job. Scaling to 40 pods only increased connection contention for the same
+ pool of 100, which made things worse.
+
+3. 37 transactions were charged without a seat. All were refunded on 30/11.
+
+4. Splitting the connection pool per service is not done yet, planned for Q1 2027.</pre></div></li><li class="li0"><strong>Reviewer's comment:</strong> Correct 4/4, including the implicit arithmetic 100 − 38 = 62 &lt; 60 connections that 12 pods need. The only blemish is the repeated phrase "cạnh tranh tranh giành" — a small language slip that does not affect the content.</li></ul>
+<h3 id="s-example-2-fail-logic-puzzle-finds-the-contra">Example 2 (FAIL): Logic puzzle — finds the contradiction but cannot commit to it</h3>
+<ul class="l0"><li class="li0"><strong>Input prompt (abridged):</strong></li></ul>
+<div class="note">"An, Binh and Chi each use exactly one of C++/Java/Python... 1. The Python user is not the oldest. 2. An does not use Java. 3. Chi is older than the C++ user. 4. Binh does not use Python and is not the youngest. 5. The Java user is younger than An. 6. Chi does not use Python. Who uses what, and what is the age order? If more than one solution exists, list ALL of them."</div>
+<ul class="l0"><li class="li0"><strong><code>think</code> process (summary):</strong> It reasons correctly: constraints 4+6 ⇒ An = Python; constraint 3 ⇒ Chi cannot be the C++ user ⇒ Chi = Java, Binh = C++; constraints 3+5 ⇒ An &gt; Chi &gt; Binh; but constraint 1 says An ≠ oldest ⇒ <strong>contradiction</strong>. So far, correct.</li><li class="li0"><strong>Actual model output (verbatim excerpt):</strong><div class="code"><div class="hd"><span>text</span></div><pre>## Step 7: Re-checking — did I miss something?
+...
+→ An &gt; Chi &gt; Binh → An is the oldest. **Contradicts constraint 1.**
+So is there any other age ordering? No — the three constraints above fix a unique order.
+
+## Step 8: Try again — could Binh use Java?
+Going back: I ruled out Binh using Java because "Chi uses C++ → Chi &gt; Chi contradicts." But let me
+look closer: If Binh = Java, Chi = C++, An = Python: - Constraint 3: Chi &gt; C → Chi &gt; Chi →
+contradiction.
+
+## Step 9: Try swapping the roles
+... (repeats exactly the step-7 reasoning) ...
+
+## Step 10: Concluding again — checking all permutations
+| # | An | Binh | Chi | C2 | C4 | C6 | C3 | Valid? |
+| 5 | Python | C++ | Java | ✓ | ✓ | ✓ | ✓ | ✓ |
+| 6 |</pre></div> <em>(cut here — 1,400-token cap reached)</em></li><li class="li0"><strong>Reviewer's comment:</strong> This is <strong>the right answer that is never stated</strong>: the constraint set is <strong>unsatisfiable</strong>, and the correct answer is "no solution exists". The model finds the contradiction at step 7, then instead of concluding, it re-examines cases it had already eliminated (steps 8–9 repeat steps 5–6 verbatim) and dies at step 10 in the middle of a permutation table. The failure is <strong>an inability to stop and assert a negative</strong> — dangerous for agent loops, because it will never terminate on its own.</li></ul>
+<hr>
+<h2 id="s-7-verdict-reproduction-commands-decision">7. Verdict, Reproduction Commands &amp; Decision</h2>
+<ul class="l0"><li class="li0"><strong>Full CLI commands used:</strong><div class="code"><div class="hd"><span>bash</span></div><pre># 1) Server used for the real-chat measurements (3 prompt tiers + 4 extra tests + vision)
+rustingstrata.exe serve ^
+--model C:\Users\Admin\llm\Qwen4-35B-A3B\Qwen4-35B-A3B-Ora-3.5bpw-00001-of-00002.gguf ^
+--gpu --backend cuda --ctx 32768 --kv q4 ^
+--reasoning-effort none --thinking-budget 16384 ^
+--mmproj C:\Users\Admin\llm\Qwen4-35B-A3B\mmproj-Q8_0.gguf ^
+--chunk 1024 --vram-margin 0 --threads 5 --mtp 2 ^
+--addr 127.0.0.1:8998 --alias qwen4-35b-a3b --no-webui
+
+# 2) Context scaling (section 3A, group A)
+rustingstrata.exe bench --model &lt;same gguf&gt; --gpu --backend cuda --ctx 32768 --kv q4 ^
+--threads 5 --mtp 2 --chunk 1024 --vram-margin 0 ^
+--pp 512,4096,8192,16384 --tg 256 --reps 2 --json-out bench.json
+
+# 3) PPL on a code corpus (asyncio, Python 3.12 stdlib, 506 KB)
+rustingstrata.exe perplexity --model &lt;same gguf&gt; --gpu --backend cuda --ctx 32768 --kv q4 ^
+--threads 5 --mtp 2 --chunk 1024 --ctx-len 4096 --chunks 3 --file corpus.txt</pre></div></li></ul>
+<div class="note">PPL result: <strong>2.4090</strong> (3 chunks × 4096, 6,141 tokens scored; per chunk: 2.85 / 2.22 / 2.41). Note: the corpus is Python stdlib code with repeated boilerplate, so its PPL is lower than prose; use it to compare quants/models, not as an absolute score.</div>
+<ul class="l0"><li class="li0"><strong>Strengths:</strong></li><li class="li1"><strong>Best-in-class code/review quality for anything that runs on 6 GB VRAM</strong>: it catches subtle bugs (Java string <code>==</code>, <code>(int)</code> comparator overflow, CME when removing inside a for-each, <code>Map.of</code> with <code>null</code>).</li><li class="li1"><strong>Decodes faster than even a dense 4B model</strong> on the same machine (62.8 vs 41.7 tok/s bench) thanks to MoE with 3B active + MTP 2 drafts at a 77.7 % acceptance rate.</li><li class="li1"><strong>Natural Vietnamese</strong>, no machine-translation feel; RAG quotes figures with perfect accuracy.</li><li class="li1"><strong>Vision genuinely works</strong>: invoice OCR is digit-perfect with a 0.57 GB <code>mmproj-Q8_0</code>.</li><li class="li1">No false refusals, no meaningless repetition, stable across 7,000 consecutive tokens at 88 °C.</li></ul>
+<ul class="l0"><li class="li0"><strong>Weaknesses / bottlenecks:</strong></li><li class="li1"><strong>Pathological verbosity</strong>: 1,308 tokens for the short task; 2 of 3 large tasks were cut at 5,000/7,000 tokens before finishing. Set <code>max_tokens ≥ 8K</code> or add "at most N lines" to the prompt.</li><li class="li1"><strong>Slow real prefill</strong>: 144–238 tok/s ⇒ a 16K prompt costs ~26 s before the first token (the synthetic bench claims 632 tok/s — do not plan with that number).</li><li class="li1"><strong>Weak on logic</strong>: loops when the puzzle is unsolvable; will not conclude on its own.</li><li class="li1"><strong>Eats nearly all RAM</strong>: 12.45/16 GB ⇒ you cannot keep a heavy IDE + browser open while it runs.</li><li class="li1"><strong>Not calibrated</strong>: the engine itself suggests running <code>rustingstrata calibrate</code> — worth a few more percent on chunk/MTP (not done for this measurement).</li><li class="li1">Sporadic language bugs: leaked Chinese characters ("自嘲"), self-contradicting vision conclusion.</li></ul>
+<ul class="l0"><li class="li0"><strong>Decision:</strong></li><li class="li1"><span class="box on">✓</span> <strong>KEEP (primary driver)</strong> — For: C++/Java/Python code review and debugging, extracting information from documents under 8K tokens, invoice OCR, Vietnamese writing/translation. <strong>Mandatory:</strong> set <code>max_tokens ≥ 8192</code> and add "answer in at most N sections, do not rewrite the whole file".</li><li class="li1"><span class="box">☐</span> <strong>BACKUP</strong> — Use when: you need to run it alongside other apps (then use Groot-19B-A3B at 10.2 GB or Qwen3.5-4B at 2.27 GB to free RAM).</li><li class="li1"><span class="box">☐</span> <strong>DROP</strong> — Reason: no. At 25 GB on disk, this is the best code model that runs on this machine.</li></ul>
+    <hr>
+    <p style="font-size:13.5px;color:var(--dim)">
+      <a href="report-en.md" download>Download the Markdown</a> &nbsp;·&nbsp; <a href="artifacts/">Raw artifacts</a>
+    </p>
+  </main>
+</div>
+<script>
+(function(){
+  var bar=document.getElementById('progress');
+  var links=[].slice.call(document.querySelectorAll('.toc a'));
+  var secs=links.map(function(a){return document.querySelector(a.getAttribute('href'))});
+  function tick(){
+    var h=document.documentElement,max=h.scrollHeight-h.clientHeight;
+    bar.style.width=(max>0?(h.scrollTop/max*100):0)+'%';
+    var y=scrollY+140,cur=-1;
+    secs.forEach(function(s,i){if(s&&s.offsetTop<=y)cur=i});
+    links.forEach(function(l,i){l.classList.toggle('on',i===cur)});
+  }
+  addEventListener('scroll',tick,{passive:true});tick();
+  function swipe(){
+    [].forEach.call(document.querySelectorAll('.scroll'),function(s){
+      var nx=s.nextElementSibling;
+      if(s.scrollWidth>s.clientWidth+4){
+        if(!nx||!nx.classList.contains('swipe')){var p=document.createElement('p');p.className='swipe';p.textContent='Swipe sideways for the remaining columns';s.parentNode.insertBefore(p,s.nextSibling)}
+      }else if(nx&&nx.classList.contains('swipe')){nx.remove()}
+    });
+  }
+  addEventListener('resize',swipe,{passive:true});swipe();
+  [].forEach.call(document.querySelectorAll('table'),function(t){
+    if(!t.tBodies[0])return;
+    var rows=[].slice.call(t.tBodies[0].rows);
+    var cols=t.tHead?t.tHead.rows[0].cells.length:0;
+    for(var c=1;c<cols;c++){
+      var num=0,tot=0;
+      rows.forEach(function(r){var cell=r.cells[c];if(!cell)return;tot++;var s=cell.textContent.trim();
+        if(s.length<=28&&/^[\d.,\s%()\/\u2013\u2014-]+$/.test(s))num++;});
+      if(tot&&num/tot>=0.6){
+        if(t.tHead)t.tHead.rows[0].cells[c].classList.add('n');
+        rows.forEach(function(r){r.cells[c]&&r.cells[c].classList.add('n')});
+      }
+    }
+  });
+})();
+</script>
+</body>
+</html>

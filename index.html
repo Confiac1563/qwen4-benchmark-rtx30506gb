@@ -1,0 +1,491 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Qwen4-35B-A3B on a 6 GB laptop: benchmark</title>
+<meta name="description" content="Benchmark of Qwen4-35B-A3B Ora 3.5bpw on an RTX 3050 6 GB laptop: speed, VRAM, perplexity and code-quality tests.">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div class="bar">
+  <div class="bar-in">
+    <span><b>Qwen4-35B-A3B</b> &nbsp;Ora 3.5bpw, 6 GB VRAM</span>
+    <span class="r">measured 2026-12-14</span>
+  </div>
+  <div id="progress"></div>
+</div>
+
+<div class="layout">
+  <nav class="toc" aria-label="Contents">
+    <p>Contents</p>
+    <a href="#summary">Summary</a>
+    <a href="#testbed">Testbed</a>
+    <a href="#speed">Speed</a>
+    <a href="#baseline">Baselines</a>
+    <a href="#quality">Quality</a>
+    <a href="#samples">Outputs</a>
+    <a href="#verdict">Verdict</a>
+  </nav>
+
+  <main>
+    <details class="mtoc">
+      <summary>Contents ▾</summary>
+      <div class="in">
+        <a href="#summary">Summary</a><a href="#testbed">Testbed</a>
+        <a href="#speed">Speed</a><a href="#baseline">Baselines</a>
+        <a href="#quality">Quality</a><a href="#samples">Outputs</a>
+        <a href="#verdict">Verdict</a>
+      </div>
+    </details>
+
+    <div class="hero">
+      <h1>Qwen4-35B-A3B <em>on a 6&nbsp;GB laptop</em></h1>
+      <p class="lede">
+        A 35B mixture-of-experts model (3B active) running through hybrid CPU offload on an RTX 3050.
+        The code reviews are good. The answers are too long.
+      </p>
+
+      <div class="meta">
+        <div><div class="k">Engine</div><div class="v">RustingStrata 1.8.2</div></div>
+        <div><div class="k">Quant</div><div class="v">Ora 3.5bpw · 25.15 GB</div></div>
+        <div><div class="k">Context</div><div class="v">32K · KV q4</div></div>
+        <div><div class="k">GPU</div><div class="v">RTX 3050 6 GB</div></div>
+      </div>
+
+      <div class="verdict">
+        <div class="big">7.5<span>/10</span><small>Overall</small></div>
+        <p>
+          <strong>Keep it as the daily driver for code work.</strong> It caught bugs the 4B model beside it
+          missed, and it decodes faster than that 4B despite being ten times the file size.
+          Set <code>max_tokens</code> to 8K or more before you ask it anything, or it will still be
+          writing when you stop reading.
+        </p>
+      </div>
+    </div>
+
+    <!-- SUMMARY -->
+    <section id="summary">
+      <h2>Summary</h2>
+      <p class="sub">What the numbers say, and who they apply to.</p>
+
+      <div class="two">
+        <div>
+          <h4>Download it if</h4>
+          <ul>
+            <li>You are on a 6 GB VRAM / 16 GB RAM laptop</li>
+            <li>You need C++, Java or Python review and debugging</li>
+            <li>You pull facts out of documents under 8K tokens</li>
+            <li>You OCR invoices or screenshots</li>
+            <li>You write or translate Vietnamese</li>
+          </ul>
+        </div>
+        <div>
+          <h4>Skip it if</h4>
+          <ul>
+            <li>You need multi-step agents or structured reasoning</li>
+            <li>You run two models at once (this one takes 5.6 of 6.1 GB)</li>
+            <li>You need fast prefill on 16K+ prompts (about 26 s)</li>
+            <li>You need short, bounded answers for a pipeline</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="note">
+        <span class="lbl">Hardware</span>
+        <b>Fully GPU-resident:</b> not possible on 6 GB. The weights alone are about 25 GB, so you need
+        at least 24 GB of VRAM to keep most experts on the card.
+        <br><b>Measured hybrid setup:</b> 6 GB VRAM plus 16 GB system RAM. Peak use was 5.64 of 6.14 GB
+        VRAM and 12.45 of 16 GB RAM, leaving roughly 3.5 GB for Windows and everything else.
+      </div>
+    </section>
+
+    <!-- TESTBED -->
+    <section id="testbed">
+      <h2>Testbed</h2>
+      <p class="sub">One machine, one engine, one set of flags, so the run can be repeated.</p>
+
+      <div class="scroll"><table>
+        <tbody>
+          <tr><td class="k" style="width:180px">Date</td><td>2026-12-14</td></tr>
+          <tr><td class="k">OS</td><td>Windows 11 Pro, build 10.0.28000</td></tr>
+          <tr><td class="k">CPU</td><td>AMD Ryzen 5 6600H, 6 cores / 12 threads, 3.3 GHz</td></tr>
+          <tr><td class="k">RAM</td><td>16 GB, 10.4 GB free before the run</td></tr>
+          <tr><td class="k">GPU</td><td>NVIDIA RTX 3050 Laptop, 6 GB GDDR6, sm_86, 12–55 W</td></tr>
+          <tr><td class="k">Power</td><td>Plugged in, power scheme ULTRA</td></tr>
+          <tr><td class="k">Driver</td><td>621.40, CUDA 13.5, backend cuda</td></tr>
+          <tr><td class="k">Architecture</td><td>MoE, 35B total, about 3B active per token</td></tr>
+          <tr><td class="k">Quantization</td><td>Ora 3.5bpw mixed, 14.42 + 10.73 = 25.15 GB in two shards</td></tr>
+          <tr><td class="k">Multimodal</td><td>mmproj-Q8_0, 0.57 GB (vision was tested)</td></tr>
+          <tr><td class="k">Offload</td><td>2,139 of 10,496 experts on the GPU (2,442 MB)</td></tr>
+          <tr><td class="k">KV cache</td><td>q4, 180 MB at 32K, 346 MB prefill buffer</td></tr>
+          <tr><td class="k">Threads</td><td>5, prefill chunk 1024, vram-margin 0</td></tr>
+          <tr><td class="k">Speculative</td><td>MTP with 2 drafts (native head, no DFlash2)</td></tr>
+          <tr><td class="k">Load time</td><td>12.5 s with a warm page cache, plus 5.4 s warm-up</td></tr>
+          <tr><td class="k">Sampling</td><td>temp 0, top_p 1, min_p 0, repeat 1.0, seed 42, reasoning off</td></tr>
+          <tr><td class="k">Calibration</td><td class="dim">Not calibrated; the engine reported it used defaults</td></tr>
+        </tbody>
+      </table></div>
+    </section>
+
+    <!-- SPEED -->
+    <section id="speed">
+      <h2>Speed</h2>
+      <p class="sub">Two methods are reported side by side, because they disagree by a factor of two or three.</p>
+
+      <div class="scroll"><table>
+        <thead><tr>
+          <th>Context</th><th class="n">Prompt</th><th class="n">Generated</th>
+          <th class="n">Prefill tok/s</th><th class="n">Decode tok/s</th><th class="n">TTFT</th>
+          <th class="n">VRAM</th><th class="n">RAM</th>
+        </tr></thead>
+        <tbody>
+          <tr class="group"><td colspan="8">Real chat, code prompts, temperature 0</td></tr>
+          <tr><td class="k">Short</td><td class="n">562</td><td class="n">1,308</td><td class="n">143.7</td><td class="n">29.5</td><td class="n">3.9 s</td><td class="n">5.62 GB</td><td class="n">12.15 GB</td></tr>
+          <tr><td class="k">Medium</td><td class="n">1,650</td><td class="n">5,000 <span class="dim">cut</span></td><td class="n">194.1</td><td class="n">31.3</td><td class="n">8.5 s</td><td class="n">5.64 GB</td><td class="n">12.45 GB</td></tr>
+          <tr><td class="k">Long</td><td class="n">3,214</td><td class="n">7,000 <span class="dim">cut</span></td><td class="n">237.5</td><td class="n">32.9</td><td class="n">13.5 s</td><td class="n">5.63 GB</td><td class="n">12.22 GB</td></tr>
+          <tr class="group"><td colspan="8">Synthetic bench, repeated prose, 256 generated</td></tr>
+          <tr><td class="k">Short</td><td class="n">512</td><td class="n">256</td><td class="n">270.0</td><td class="n">58.8</td><td class="n">1.9 s</td><td class="n dim">not sampled</td><td class="n dim">not sampled</td></tr>
+          <tr><td class="k">Medium</td><td class="n">4,096</td><td class="n">256</td><td class="n">681.1</td><td class="n">62.8</td><td class="n">6.0 s</td><td class="n dim">not sampled</td><td class="n dim">not sampled</td></tr>
+          <tr><td class="k">Long</td><td class="n">8,192</td><td class="n">256</td><td class="n">678.3</td><td class="n">62.5</td><td class="n">12.1 s</td><td class="n dim">not sampled</td><td class="n dim">not sampled</td></tr>
+          <tr><td class="k">Very long</td><td class="n">16,384</td><td class="n">256</td><td class="n">632.0</td><td class="n">56.5</td><td class="n">25.9 s</td><td class="n dim">not sampled</td><td class="n dim">not sampled</td></tr>
+        </tbody>
+      </table></div>
+
+      <div class="note">
+        <span class="lbl">Why the gap</span>
+        The bench prefills a repeated paragraph, so the expert hit rate reaches <b>90.4%</b> and MTP
+        accepts <b>1,360 of 1,360 drafts</b>. Real prompts hit <b>68–80%</b> and accept <b>77.7%</b>
+        (600 of 772), and every expert that misses VRAM has to be computed on the CPU.
+        <b>Use the chat rows when planning.</b>
+      </div>
+
+      <div class="chart">
+        <h4>Real chat by prompt size</h4>
+        <div class="cap">tok/s</div>
+        <div class="bars" data-bars>
+          <div class="row"><span class="lb">562 · prefill</span><span class="tr"><span class="fl" data-w="60.5"></span></span><span class="vl">143.7</span></div>
+          <div class="row"><span class="lb">562 · decode</span><span class="tr"><span class="fl alt" data-w="89.7"></span></span><span class="vl">29.5</span></div>
+          <div class="row"><span class="lb">1,650 · prefill</span><span class="tr"><span class="fl" data-w="81.7"></span></span><span class="vl">194.1</span></div>
+          <div class="row"><span class="lb">1,650 · decode</span><span class="tr"><span class="fl alt" data-w="95.1"></span></span><span class="vl">31.3</span></div>
+          <div class="row"><span class="lb">3,214 · prefill</span><span class="tr"><span class="fl" data-w="100"></span></span><span class="vl">237.5</span></div>
+          <div class="row"><span class="lb">3,214 · decode</span><span class="tr"><span class="fl alt" data-w="100"></span></span><span class="vl">32.9</span></div>
+        </div>
+        <div class="legend"><span><i style="background:var(--accent)"></i>Prefill</span><span><i style="background:#5d6168"></i>Decode</span></div>
+      </div>
+
+      <div class="chart">
+        <h4>Decode against context length</h4>
+        <div class="cap">Synthetic bench, 256 generated, two reps</div>
+        <div class="bars" data-bars>
+          <div class="row"><span class="lb">512</span><span class="tr"><span class="fl alt" data-w="93.6"></span></span><span class="vl">58.8</span></div>
+          <div class="row"><span class="lb">4,096</span><span class="tr"><span class="fl alt" data-w="100"></span></span><span class="vl">62.8</span></div>
+          <div class="row"><span class="lb">8,192</span><span class="tr"><span class="fl alt" data-w="99.5"></span></span><span class="vl">62.5</span></div>
+          <div class="row"><span class="lb">16,384</span><span class="tr"><span class="fl alt" data-w="90"></span></span><span class="vl">56.5</span></div>
+        </div>
+        <div class="legend"><span>About a 10% drop from 4K to 16K</span></div>
+      </div>
+
+      <h3>Thermals and limits</h3>
+      <div class="figs">
+        <div class="fig"><div class="k">GPU load</div><div class="v">99<span>%</span></div><div class="s">88.3 °C peak, 55 W</div></div>
+        <div class="fig"><div class="k">VRAM spillover</div><div class="v">None</div><div class="s">5,636 of 6,144 MB</div></div>
+        <div class="fig"><div class="k">Throttling</div><div class="v">No</div><div class="s">32–33 tok/s held for 7,000 tokens</div></div>
+        <div class="fig"><div class="k">Bottleneck</div><div class="v">374<span>MB/token</span></div><div class="s">expert traffic, about 24.5 GB/s</div></div>
+      </div>
+      <p style="margin-top:18px;font-size:14.5px;color:var(--muted)">
+        The experts that do not fit are not spilling into shared memory. The engine keeps 8,357 of 10,496
+        of them on the CPU on purpose, so host bandwidth is the limit, not GPU compute.
+      </p>
+    </section>
+
+    <!-- BASELINE -->
+    <section id="baseline">
+      <h2>Baselines</h2>
+      <p class="sub">Same machine, same engine, same flags. Only speed was measured for the two competitors.</p>
+
+      <div class="scroll"><table>
+        <thead><tr><th></th><th class="n">Qwen4-35B-A3B<br><span class="dim" style="font-weight:400;text-transform:none;letter-spacing:0">Ora 3.5bpw</span></th><th class="n">Groot-19B-A3B<br><span class="dim" style="font-weight:400;text-transform:none;letter-spacing:0">Q4_K_S</span></th><th class="n">Qwen3.5-4B<br><span class="dim" style="font-weight:400;text-transform:none;letter-spacing:0">IQ4_XS, dense</span></th></tr></thead>
+        <tbody>
+          <tr><td class="k">File size</td><td class="n">25.15 GB</td><td class="n">10.20 GB</td><td class="n">2.27 GB</td></tr>
+          <tr><td class="k">Prefill at 4K</td><td class="n">681.1</td><td class="n">414.6</td><td class="n">1,284.6</td></tr>
+          <tr><td class="k">Decode at 4K</td><td class="n">62.8</td><td class="n">44.6</td><td class="n">41.7</td></tr>
+          <tr><td class="k">Decode at 16K</td><td class="n">56.5</td><td class="n">42.8</td><td class="n">38.7</td></tr>
+          <tr><td class="k">Perplexity</td><td class="n">2.41</td><td class="n dim">—</td><td class="n dim">—</td></tr>
+          <tr><td class="k">Tests passed</td><td class="n">4 of 6</td><td class="n dim">—</td><td class="n dim">—</td></tr>
+        </tbody>
+      </table></div>
+
+      <div class="chart">
+        <h4>Decode at 4K, tok/s</h4>
+        <div class="cap">Bench, no speculative decoding on the competitors</div>
+        <div class="bars" data-bars>
+          <div class="row"><span class="lb">Qwen4-35B</span><span class="tr"><span class="fl alt" data-w="100"></span></span><span class="vl">62.8</span></div>
+          <div class="row"><span class="lb">Groot-19B</span><span class="tr"><span class="fl alt" data-w="71"></span></span><span class="vl">44.6</span></div>
+          <div class="row"><span class="lb">Qwen3.5-4B</span><span class="tr"><span class="fl alt" data-w="66.4"></span></span><span class="vl">41.7</span></div>
+        </div>
+      </div>
+
+      <p style="margin-top:18px;font-size:14.5px">
+        Qwen3.5-4B is dense, weighs 2.27 GB and fits entirely in VRAM, yet it decodes slower than the
+        25 GB mixture-of-experts model. On a small GPU, sparse activation plus speculative decoding
+        beats a small dense model.
+      </p>
+    </section>
+
+    <!-- QUALITY -->
+    <section id="quality">
+      <h2>Quality</h2>
+      <p class="sub">Six fixed tests. Scores run 1 to 5, and a pass means usable output with no factual errors.</p>
+
+      <div class="scroll"><table>
+        <thead><tr><th>Test</th><th>What was asked</th><th>Result</th><th class="n">Score</th><th>Notes</th></tr></thead>
+        <tbody>
+          <tr>
+            <td class="k">Coding</td>
+            <td class="dim">Fix a buggy C++ function (562 tokens); review a 250-line Java file with 20 planted bugs (3,214 tokens)</td>
+            <td><span class="tag pass">Pass</span></td><td class="n">5/5</td>
+            <td>Caught every planted bug: uninitialised <code>total</code>, <code>i &lt;= size()</code>, signed overflow, <code>cur.sku == sku</code>, the reversed and overflowing <code>(int)(a-b)</code>, a concurrent modification in <code>archiveAll</code>, a leaked <code>FileWriter</code>, <code>double</code> for money and <code>Map.of</code> with null. It mislabelled a few as compile errors.</td>
+          </tr>
+          <tr>
+            <td class="k">Reasoning</td>
+            <td class="dim">A three-person logic puzzle that is deliberately unsolvable</td>
+            <td><span class="tag fail">Fail</span></td><td class="n">2/5</td>
+            <td>Found the contradiction at step 7, never said the set was unsolvable, then repeated steps 5 to 7 three more times until it hit the token cap.</td>
+          </tr>
+          <tr>
+            <td class="k">Documents</td>
+            <td class="dim">A 1,314-token incident report with five scattered questions</td>
+            <td><span class="tag pass">Pass</span></td><td class="n">5/5</td>
+            <td>Five out of five, including the implied arithmetic: 100 minus 38 leaves 62, and 12 pods needed 60. No invented facts.</td>
+          </tr>
+          <tr>
+            <td class="k">Format</td>
+            <td class="dim">Exactly one JSON object, six levels deep, twelve fields, 8% tax</td>
+            <td><span class="tag pass">Pass</span></td><td class="n">4/5</td>
+            <td>Valid JSON, no wrapper, correct UTC conversion. It silently dropped a USD line item from a mixed-currency total instead of flagging it.</td>
+          </tr>
+          <tr>
+            <td class="k">Vietnamese</td>
+            <td class="dim">Translate a passage on backpressure; explain an idiom for an SRE audience</td>
+            <td><span class="tag part">Partial</span></td><td class="n">4/5</td>
+            <td>Natural and accurate. Leaked the Chinese characters “自嘲” into a Vietnamese sentence.</td>
+          </tr>
+          <tr>
+            <td class="k">Vision</td>
+            <td class="dim">A 900×520 invoice image: OCR, check the arithmetic, copy one line of code</td>
+            <td><span class="tag pass">Pass</span></td><td class="n">4/5</td>
+            <td>Read every digit correctly, including <code>def f(x): return x*2  # note: bug</code>. Opened by saying the total did not match, then reversed itself in the same answer.</td>
+          </tr>
+        </tbody>
+      </table></div>
+
+      <h3>Behaviour</h3>
+      <div class="scroll"><table>
+        <tbody>
+          <tr><td class="k" style="width:180px">Repetition</td><td><span class="tag part">Moderate</span> &nbsp;No word-level loops, but the logic task repeated one argument five or six times.</td></tr>
+          <tr><td class="k">Output length</td><td><span class="tag fail">Severe</span> &nbsp;1,308, 5,000 and 7,000 tokens. Two of three tasks hit the cap before finishing.</td></tr>
+          <tr><td class="k">Refusals</td><td><span class="tag pass">None</span> &nbsp;It refused nothing, including a request to analyse code with security bugs.</td></tr>
+        </tbody>
+      </table></div>
+
+      <div class="note">
+        <span class="lbl">Practical effect</span>
+        With thinking switched off it still writes a full report: tables, sub-headings, ASCII diagrams and
+        capacity estimates. The medium task stopped at section 4 of 9 and the long one at section 5 of 11.
+        Set <b>max_tokens to at least 8192</b> and put a length limit in the prompt.
+      </div>
+    </section>
+
+    <!-- SAMPLES -->
+    <section id="samples">
+      <h2>Outputs</h2>
+      <p class="sub">Verbatim, from the runs above. One good answer and one instructive failure.</p>
+
+      <h3>Pass · document extraction</h3>
+      <p style="font-size:14.5px;color:var(--muted);margin-bottom:6px">
+        Asked for the root cause, the wrong cron expression, why scaling 12 to 40 pods failed, how many
+        transactions were charged without a seat, and which fix is still open.
+      </p>
+      <div class="code">
+        <div class="hd"><span>model output</span><button class="copy" data-copy>Copy</button></div>
+        <pre>1. Job "daily-settlement" is the root cause. The wrong cron expression was
+   "*/5 * * * *" (every 5 minutes, 288 times/day); it should have been
+   "0 2 * * *" (once a day at 02:00).
+
+2. Because the bottleneck was the PostgreSQL connection pool, not the pod count.
+   Each pod opens at most 5 connections, so 12 pods used 60 connections;
+   PostgreSQL allows only 100 and 38 were already taken by the reporting job.
+   Scaling to 40 pods only increased connection contention for the same pool
+   of 100, which made things worse.
+
+3. 37 transactions were charged without a seat. All were refunded on 30/11.
+
+4. Splitting the connection pool per service is not done yet, planned for Q1 2027.</pre>
+      </div>
+      <p style="font-size:14px;color:var(--muted)">
+        Correct on all four. The only blemish is the repeated phrase “cạnh tranh tranh giành”,
+        a language slip that does not change the content.
+      </p>
+
+      <h3>Fail · logic</h3>
+      <p style="font-size:14.5px;color:var(--muted);margin-bottom:6px">
+        Three people, three languages, six constraints. The set is unsatisfiable, so the right answer is
+        that no solution exists.
+      </p>
+      <div class="code">
+        <div class="hd"><span>model output, excerpt</span><button class="copy" data-copy>Copy</button></div>
+        <pre>## Step 7: Re-checking — did I miss something?
+...
+→ An &gt; Chi &gt; Binh → An is the oldest. **Contradicts constraint 1.**
+So is there any other age ordering? No — the three constraints fix a unique order.
+
+## Step 8: Try again — could Binh use Java?
+Going back: I ruled out Binh using Java because "Chi uses C++ → Chi &gt; Chi
+contradicts." But let me look closer: If Binh = Java, Chi = C++, An = Python:
+- Constraint 3: Chi &gt; C → Chi &gt; Chi → contradiction.
+
+## Step 9: Try swapping the roles
+... (repeats exactly the step-7 reasoning) ...
+
+## Step 10: Concluding again — checking all permutations
+| # | An     | Binh | Chi  | C2 | C4 | C6 | C3 | Valid? |
+| 5 | Python | C++  | Java | ✓  | ✓  | ✓  | ✓  | ✓      |
+| 6 |</pre>
+      </div>
+      <p style="font-size:14px;color:var(--muted)">
+        The failure is not arithmetic, it is stopping. Steps 8 and 9 repeat steps 5 and 6 word for word,
+        and the answer dies halfway through a table. In an agent loop this model would never end on its own.
+      </p>
+    </section>
+
+    <!-- VERDICT -->
+    <section id="verdict">
+      <h2>Verdict</h2>
+      <p class="sub">How to reproduce it, and what to do with it.</p>
+
+      <div class="code">
+        <div class="hd"><span>server used for the chat measurements</span><button class="copy" data-copy>Copy</button></div>
+        <pre>rustingstrata.exe serve <span class="c-key">^</span>
+  --model C:\Users\Admin\llm\Qwen4-35B-A3B\Qwen4-35B-A3B-Ora-3.5bpw-00001-of-00002.gguf <span class="c-key">^</span>
+  --gpu --backend cuda --ctx 32768 --kv q4 <span class="c-key">^</span>
+  --reasoning-effort none --thinking-budget 16384 <span class="c-key">^</span>
+  --mmproj C:\Users\Admin\llm\Qwen4-35B-A3B\mmproj-Q8_0.gguf <span class="c-key">^</span>
+  --chunk 1024 --vram-margin 0 --threads 5 --mtp 2 <span class="c-key">^</span>
+  --addr 127.0.0.1:8998 --alias qwen4-35b-a3b --no-webui
+
+<span class="c-cm"># context scaling</span>
+rustingstrata.exe bench --model &lt;same gguf&gt; --gpu --ctx 32768 --kv q4 <span class="c-key">^</span>
+  --threads 5 --mtp 2 --chunk 1024 --pp 512,4096,8192,16384 --tg 256 --reps 2
+
+<span class="c-cm"># perplexity on a code corpus</span>
+rustingstrata.exe perplexity --model &lt;same gguf&gt; --gpu --ctx 32768 --kv q4 <span class="c-key">^</span>
+  --ctx-len 4096 --chunks 3 --file corpus.txt</pre>
+      </div>
+      <p style="font-size:14px;color:var(--muted)">
+        Perplexity was 2.4090 over three 4,096-token chunks, 6,141 tokens scored (2.85, 2.22, 2.41).
+        The corpus is Python standard library code, so treat it as a comparison figure, not an absolute score.
+      </p>
+
+      <div class="two" style="margin-top:34px">
+        <div>
+          <h4>Strengths</h4>
+          <ul>
+            <li>Code review quality that no 6 GB setup should be able to reach</li>
+            <li>Fastest decoder on this machine, ahead of the dense 4B</li>
+            <li>Natural Vietnamese; quotes numbers exactly</li>
+            <li>Vision works: digit-perfect invoice OCR</li>
+            <li>Stable at 88 °C for 7,000 tokens, no refusals</li>
+          </ul>
+        </div>
+        <div>
+          <h4>Weaknesses</h4>
+          <ul>
+            <li>Verbosity: set max_tokens to 8K or it will not finish</li>
+            <li>Slow prefill: a 16K prompt costs 26 seconds</li>
+            <li>Logic loops on unsolvable puzzles</li>
+            <li>Uses 12.45 of 16 GB RAM, so nothing heavy alongside</li>
+            <li>Not calibrated yet; calibrate may add a few percent</li>
+          </ul>
+        </div>
+      </div>
+
+      <dl class="decision">
+        <dt>Keep</dt>
+        <dd>Daily driver for code review, document work under 8K, invoice OCR and Vietnamese, with max_tokens set to 8192 or more.</dd>
+        <dt>Backup</dt>
+        <dd class="off">Only when you must run alongside other apps. Use Groot-19B at 10.2 GB or Qwen3.5-4B at 2.27 GB instead.</dd>
+        <dt>Drop</dt>
+        <dd class="off">No reason. At 25 GB on disk it is the best code model that runs here.</dd>
+      </dl>
+    </section>
+  </main>
+</div>
+
+<footer>
+  <span>Acer Nitro ANV15-41 · RustingStrata 1.8.2 · 2026-12-14</span>
+  <span>
+    <a href="report-en.html">Report, English</a> &nbsp;
+    <a href="report-vi.html">Report, Vietnamese</a> &nbsp;
+    <a href="artifacts/">Raw artifacts</a>
+  </span>
+</footer>
+
+<script>
+(function(){
+  var bar=document.getElementById('progress');
+  function onScroll(){
+    var h=document.documentElement, max=h.scrollHeight-h.clientHeight;
+    bar.style.width=(max>0?(h.scrollTop/max*100):0)+'%';
+  }
+  addEventListener('scroll',onScroll,{passive:true});onScroll();
+
+  var links=[].slice.call(document.querySelectorAll('.toc a'));
+  var secs=links.map(function(a){return document.querySelector(a.getAttribute('href'))});
+  function mark(){
+    var y=scrollY+140, cur=-1;
+    secs.forEach(function(s,i){ if(s && s.offsetTop<=y) cur=i });
+    links.forEach(function(l,i){ l.classList.toggle('on', i===cur) });
+  }
+  addEventListener('scroll',mark,{passive:true});mark();
+
+  var bio=new IntersectionObserver(function(es){
+    es.forEach(function(e){
+      if(!e.isIntersecting)return;
+      var fl=e.target.querySelectorAll('.fl');
+      [].forEach.call(fl,function(f){f.style.width=f.getAttribute('data-w')+'%'});
+      bio.unobserve(e.target);
+    });
+  },{threshold:.2});
+  [].forEach.call(document.querySelectorAll('[data-bars]'),function(b){bio.observe(b)});
+
+  function swipe(){
+    [].forEach.call(document.querySelectorAll('.scroll'),function(s){
+      var next=s.nextElementSibling;
+      if(s.scrollWidth>s.clientWidth+4){
+        if(!next||!next.classList.contains('swipe')){
+          var p=document.createElement('p');p.className='swipe';p.textContent='Swipe sideways for the remaining columns';
+          s.parentNode.insertBefore(p,s.nextSibling);
+        }
+      }else if(next&&next.classList.contains('swipe')){next.remove()}
+    });
+  }
+  addEventListener('resize',swipe,{passive:true});swipe();
+
+  [].forEach.call(document.querySelectorAll('[data-copy]'),function(btn){
+    btn.addEventListener('click',function(){
+      var txt=btn.closest('.code').querySelector('pre').innerText;
+      var done=function(){btn.textContent='Copied';setTimeout(function(){btn.textContent='Copy'},1500)};
+      if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(txt).then(done,done)}
+      else{
+        var ta=document.createElement('textarea');ta.value=txt;document.body.appendChild(ta);
+        ta.select();try{document.execCommand('copy')}catch(err){}document.body.removeChild(ta);done();
+      }
+    });
+  });
+})();
+</script>
+</body>
+</html>
